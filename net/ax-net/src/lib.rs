@@ -160,6 +160,8 @@ static WIFI_INTERFACES: OnceLock<Vec<WifiInterfaceControl>> = OnceLock::new();
 static WIFI_ENTROPY: OnceLock<Mutex<WifiEntropy>> = OnceLock::new();
 static PROTOCOL_POLL: ProtocolPollRuntime = ProtocolPollRuntime::new();
 #[cfg(test)]
+pub(crate) static HOST_POLL_TEST_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(test)]
 std::thread_local! {
     // Let socket tests finish a protocol cycle before the socket lock is taken.
     static POLL_REQUEST_HOOK: core::cell::RefCell<Option<Box<dyn FnMut()>>> =

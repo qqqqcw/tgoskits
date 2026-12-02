@@ -66,7 +66,7 @@ use core::{
 use ax_hal::time::{NANOS_PER_MICROS, monotonic_time_nanos, wall_time_nanos};
 use ax_sync::RawSpinRwLock;
 use smoltcp::{
-    iface::{Interface, PollResult, SocketSet},
+    iface::{Interface, PollIngressSingleResult, PollResult, SocketSet},
     phy::ChecksumCapabilities,
     time::{Duration as SmolDuration, Instant},
     wire::{
@@ -663,25 +663,29 @@ impl Service {
         group: Ipv4Address,
         interface_id: InterfaceId,
     ) -> NetResult {
-        if self.router.device_index_for_interface_id(interface_id).is_none() {
+        if self
+            .router
+            .device_index_for_interface_id(interface_id)
+            .is_none()
+        {
             return Err(NetError::NoSuchDevice);
         }
         if !self.router.has_ipv4_multicast_group(group) {
-            self.iface.join_multicast_group(group).map_err(|error| match error {
-                smoltcp::iface::MulticastError::GroupTableFull => NetError::NoMemory,
-                smoltcp::iface::MulticastError::Unaddressable => NetError::InvalidInput,
-            })?;
+            self.iface
+                .join_multicast_group(group)
+                .map_err(|error| match error {
+                    smoltcp::iface::MulticastError::GroupTableFull => NetError::NoMemory,
+                    smoltcp::iface::MulticastError::Unaddressable => NetError::InvalidInput,
+                })?;
         }
-        self.router.add_ipv4_multicast_membership(group, interface_id);
+        self.router
+            .add_ipv4_multicast_membership(group, interface_id);
         Ok(())
     }
 
-    pub(crate) fn leave_ipv4_multicast(
-        &mut self,
-        group: Ipv4Address,
-        interface_id: InterfaceId,
-    ) {
-        self.router.remove_ipv4_multicast_membership(group, interface_id);
+    pub(crate) fn leave_ipv4_multicast(&mut self, group: Ipv4Address, interface_id: InterfaceId) {
+        self.router
+            .remove_ipv4_multicast_membership(group, interface_id);
         if !self.router.has_ipv4_multicast_group(group) {
             // A validated group cannot fail to leave; shared joins remain live.
             let _ = self.iface.leave_multicast_group(group);
@@ -1072,8 +1076,7 @@ impl Service {
         dhcp_server_replies.clear();
         self.dhcp_events = dhcp_events;
         self.dhcp_server_replies = dhcp_server_replies;
-        let socket_state_changed =
-            self.iface.poll(timestamp, &mut self.router, sockets) == PollResult::SocketStateChanged;
+        let socket_state_changed = self.poll_iface_and_drain_udp(timestamp, sockets);
         let dhcp_poll_next = self.poll_dhcp(timestamp);
 
         // Reap orphaned TCP sockets using the SocketSet already held by poll_until_idle().
@@ -1084,6 +1087,36 @@ impl Service {
             || dhcp_server_sent
             || socket_state_changed
             || router_rx_pending
+    }
+
+    /// Drives smoltcp ingress one packet at a time and drains UDP staging
+    /// buffers immediately so bursts above 64 KiB move into per-socket queues
+    /// without overflowing the shared smoltcp ring.
+    fn poll_iface_and_drain_udp(&mut self, timestamp: Instant, sockets: &mut SocketSet) -> bool {
+        self.iface.poll_maintenance(timestamp);
+        let mut socket_state_changed = false;
+        loop {
+            match self
+                .iface
+                .poll_ingress_single(timestamp, &mut self.router, sockets)
+            {
+                PollIngressSingleResult::None => break,
+                PollIngressSingleResult::PacketProcessed => {
+                    crate::SOCKET_SET.drain_udp_rx_from_sockets(sockets);
+                }
+                PollIngressSingleResult::SocketStateChanged => {
+                    socket_state_changed = true;
+                    crate::SOCKET_SET.drain_udp_rx_from_sockets(sockets);
+                }
+            }
+        }
+        loop {
+            match self.iface.poll_egress(timestamp, &mut self.router, sockets) {
+                PollResult::None => break,
+                PollResult::SocketStateChanged => socket_state_changed = true,
+            }
+        }
+        socket_state_changed
     }
 
     pub fn next_poll_at(&mut self, sockets: &SocketSet) -> Option<Instant> {

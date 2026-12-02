@@ -1218,6 +1218,7 @@ mod tests {
 
     #[test]
     fn consuming_receive_window_publishes_progress_after_an_early_poll() {
+        let _guard = crate::HOST_POLL_TEST_MUTEX.lock().unwrap();
         let pair = TcpPair([TcpSocket::new(), TcpSocket::new()]);
         let [receiver, sender] = &pair.0;
         for socket in &pair.0 {

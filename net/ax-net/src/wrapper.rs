@@ -23,17 +23,17 @@
 //! scoped to direct socket access and avoid waking tasks or acquiring the outer
 //! service lock while it is held.
 
-use alloc::{vec, vec::Vec};
+use alloc::{sync::Arc, vec, vec::Vec};
 
 use ax_sync::Mutex;
 use hashbrown::HashMap;
 use smoltcp::{
     iface::{SocketHandle, SocketSet},
-    socket::AnySocket,
+    socket::{AnySocket, udp as smol_udp},
     wire::IpAddress,
 };
 
-use crate::{NetError, NetResult, addr::listen_addrs_conflict};
+use crate::{NetError, NetResult, addr::listen_addrs_conflict, udp::UdpRxQueue};
 
 /// One UDP bind ownership record. Overlapping UDP binds may share a port when
 /// both owners request SO_REUSEADDR, or join an exact SO_REUSEPORT group.
@@ -52,6 +52,8 @@ pub(crate) struct SocketSetWrapper<'a> {
     pub inner: Mutex<SocketSet<'a>>,
     /// UDP bind ownership tracked with Linux-style wildcard/reuseport conflicts.
     udp_binds: Mutex<HashMap<u16, Vec<UdpBoundEntry>>>,
+    /// Per-socket UDP receive queues drained from smoltcp staging buffers.
+    udp_rx_queues: Mutex<HashMap<SocketHandle, Arc<Mutex<UdpRxQueue>>>>,
 }
 
 impl<'a> SocketSetWrapper<'a> {
@@ -60,6 +62,26 @@ impl<'a> SocketSetWrapper<'a> {
         Self {
             inner: Mutex::new(SocketSet::new(vec![])),
             udp_binds: Mutex::new(HashMap::new()),
+            udp_rx_queues: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Registers a per-socket UDP receive queue to drain staging packets into.
+    pub fn register_udp_rx(&self, handle: SocketHandle, queue: Arc<Mutex<UdpRxQueue>>) {
+        self.udp_rx_queues.lock().insert(handle, queue);
+    }
+
+    /// Drains all staged smoltcp UDP datagrams into each socket's receive queue.
+    pub fn drain_udp_rx_from_sockets(&self, sockets: &mut SocketSet<'_>) {
+        let queues = self.udp_rx_queues.lock();
+        if queues.is_empty() {
+            return;
+        }
+        for (&handle, rx_queue) in queues.iter() {
+            let socket = sockets.get_mut::<smol_udp::Socket>(handle);
+            if socket.can_recv() {
+                rx_queue.lock().drain_from_smol(socket);
+            }
         }
     }
 
@@ -96,8 +118,7 @@ impl<'a> SocketSetWrapper<'a> {
         let mut binds = self.udp_binds.lock();
         let entries = binds.entry(port).or_default();
         if entries.iter().any(|entry| {
-            !(reuse_address && entry.reuse_address)
-                && udp_binds_conflict(entry, addr, reuse_port)
+            !(reuse_address && entry.reuse_address) && udp_binds_conflict(entry, addr, reuse_port)
         }) {
             return Err(NetError::AddrInUse);
         }
@@ -135,7 +156,9 @@ impl<'a> SocketSetWrapper<'a> {
     /// Removes a socket and all wrapper-maintained side-table state.
     pub fn remove(&self, handle: SocketHandle) {
         self.udp_unbind(handle);
-        self.inner.lock().remove(handle);
+        let mut set = self.inner.lock();
+        self.udp_rx_queues.lock().remove(&handle);
+        set.remove(handle);
         debug!("socket {}: destroyed", handle);
     }
 }

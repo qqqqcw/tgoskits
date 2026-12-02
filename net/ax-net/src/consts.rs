@@ -18,6 +18,10 @@ pub const STANDARD_MTU: usize = 1500;
 pub const TCP_RX_BUF_LEN: usize = 256 * 1024;
 pub const TCP_TX_BUF_LEN: usize = 256 * 1024;
 pub const UDP_RX_BUF_LEN: usize = 64 * 1024;
+/// Minimum effective UDP receive buffer capacity (matches 64-bit Linux `SOCK_MIN_RCVBUF`).
+pub const UDP_RX_BUF_MIN: usize = 2304;
+/// Maximum requested UDP receive buffer size before Linux-style 2x accounting.
+pub const UDP_RX_BUF_MAX: usize = 4 * 1024 * 1024;
 pub const UDP_TX_BUF_LEN: usize = 64 * 1024;
 pub const RAW_RX_BUF_LEN: usize = 64 * 1024;
 pub const RAW_TX_BUF_LEN: usize = 64 * 1024;
