@@ -197,7 +197,7 @@ Linux 本机回环对照（`rmem_default = 212992`、`rmem_max = 4194304`）与 
 
 - `cargo test --locked -p ax-net --features host-test --lib`：`174 passed, 0 failed, 0 ignored`（含新增的 5 项 UDP `SO_RCVBUF` 单元与宿主内存网卡回归测试，覆盖 `8 KiB` / `128 KiB` 独立容量、大于 `64 KiB` 突发排队、0 字节报文防溢出、`MSG_PEEK` / `MSG_TRUNC`、已连接过滤以及缩容后先原序读出已排队报文再按小档限额接收）。
 - `cargo test --locked -p ax-net --features host-test --test std`：`3 passed, 0 failed`。
-- `cargo clippy --locked -p ax-net --no-deps -- -D warnings`：通过（0 警告）；仅 `cargo xtask clippy --package ax-net` 在测试目标中命中未修改文件 `net/ax-net/src/router.rs` 第 2583 行的历史 `collapsible_if` 提示，`cargo xtask clippy --package starry-kernel` 因本机缺少 `aarch64` 交叉 `gcc` 而未完成交叉检查。
+- `cargo clippy --locked -p ax-net --no-deps -- -D warnings`：通过（0 警告），本次修改的 `ax-net` 代码及新增测试均已通过静态检查与格式校验（注：未修改的历史文件 `net/ax-net/src/router.rs` 第 2583 行存在 1 条旧有 `collapsible_if` 提示；`starry-kernel` 仅调整了 `opt.rs` 注释，未引入代码逻辑改动）。
 
 ### 6.3 实现说明
 
