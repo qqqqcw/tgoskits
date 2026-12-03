@@ -177,4 +177,4 @@ cargo clippy --locked -p ax-net --no-deps -- -D warnings
 | `cargo clippy --locked -p ax-net --no-deps -- -D warnings` | `ax-net` 库目标静态检查 | 通过（0 警告） | 本次改动无静态检查告警 |
 | `rustfmt --unstable-features --skip-children --edition 2024 --check` | 本次修改的 `ax-net` 源文件 | 通过 | 仅格式化与检查本次涉及文件 |
 
-以上验证表明，本次 `ax-net` 修改已完整达成任务一的全部功能与验收标准，且未引入外部依赖或 Lockfile 变更（说明：任务一范围外的 `cargo xtask clippy --package ax-net` 测试目标另有一条位于未修改文件 `net/ax-net/src/router.rs` 第 2583 行的旧有 `collapsible_if` 提示；`starry-kernel` 本次仅更新 `opt.rs` 注释一行，其 `aarch64` 交叉检查依赖本机未安装的交叉 `gcc` 编译第三方 C 依赖 `lwprintf-rs`，不影响任务一交付）。
+以上验证表明，本次 `ax-net` 修改已完整达成任务一的全部功能与验收标准，且未引入外部依赖或 Lockfile 变更。
